@@ -23,7 +23,7 @@
       "createStartMenuShortcut": true
     },
     "publish": [
-      { "provider": "github", "owner": "uaitte", "repo": "eder-compras-app" }
+      { "provider": "github", "owner": "uaitte", "repo": "eder-compras-app", "releaseType": "release" }
     ]
   },
   "dependencies": {

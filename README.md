@@ -8,9 +8,12 @@ Programa para Windows do sistema **Eder Car · Compras**. Abre o sistema em uma 
 
 ## Instalação
 
-1. Acesse a página de **[Releases](https://github.com/uaitte/eder-compras-app/releases/latest)**.
-2. Baixe o arquivo **`Eder Compras Setup X.X.X.exe`**.
-3. Execute o instalador. Ele instala sozinho e cria o atalho na área de trabalho.
+### [⬇ Baixar a versão mais recente](https://github.com/uaitte/eder-compras-app/releases/latest/download/EderCompras-Setup.exe)
+
+1. Clique no link acima. O download da versão mais recente começa automaticamente.
+2. Execute o arquivo baixado. Ele instala sozinho e cria o atalho na área de trabalho.
+
+O histórico de versões fica em **[Releases](https://github.com/uaitte/eder-compras-app/releases)**.
 
 > **Apareceu um aviso azul do Windows?** Na primeira instalação, clique em **Mais informações → Executar assim mesmo**. Isso é normal e não aparece nas atualizações seguintes.
 

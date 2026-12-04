@@ -1,0 +1,36 @@
+{
+  "name": "eder-compras",
+  "version": "1.0.0",
+  "description": "Eder Car - Controle de Compras",
+  "author": "Eder Car",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron .",
+    "build": "electron-builder --win --publish never",
+    "release": "electron-builder --win --publish always"
+  },
+  "build": {
+    "appId": "br.com.edercar.compras",
+    "productName": "Eder Compras",
+    "directories": { "output": "dist" },
+    "files": ["main.js", "config.json", "icone.ico", "icone.png", "package.json"],
+    "win": { "target": "nsis", "icon": "icone.ico" },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true
+    },
+    "publish": [
+      { "provider": "github", "owner": "uaitte", "repo": "eder-compras-app" }
+    ]
+  },
+  "dependencies": {
+    "electron-updater": "^6.3.9"
+  },
+  "devDependencies": {
+    "electron": "^33.0.0",
+    "electron-builder": "^25.1.8"
+  }
+}

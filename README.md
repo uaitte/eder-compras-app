@@ -2,7 +2,7 @@
 
 Programa para Windows do sistema **Eder Car · Compras**. Abre o sistema em uma janela própria, com atalho na área de trabalho, e **se atualiza sozinho** a cada versão nova.
 
-[![Última versão](https://img.shields.io/github/v/release/uaitte/eder-compras-app?label=%C3%BAltima%20vers%C3%A3o)](https://github.com/uaitte/eder-compras-app/releases/latest)
+[![Última versão](https://img.shields.io/github/v/release/uaitte/eder-compras-app?label=%C3%BAltima%20vers%C3%A3o&cacheSeconds=300)](https://github.com/uaitte/eder-compras-app/releases/latest)
 
 ---
 

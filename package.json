@@ -1,6 +1,6 @@
 {
   "name": "eder-compras",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Eder Car - Controle de Compras",
   "author": "Eder Car",
   "main": "main.js",
@@ -12,9 +12,20 @@
   "build": {
     "appId": "br.com.edercar.compras",
     "productName": "Eder Compras",
-    "directories": { "output": "dist" },
-    "files": ["main.js", "config.json", "icone.ico", "icone.png", "package.json"],
-    "win": { "target": "nsis", "icon": "icone.ico" },
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "main.js",
+      "config.json",
+      "icone.ico",
+      "icone.png",
+      "package.json"
+    ],
+    "win": {
+      "target": "nsis",
+      "icon": "icone.ico"
+    },
     "nsis": {
       "oneClick": true,
       "perMachine": false,
@@ -24,7 +35,12 @@
       "createStartMenuShortcut": true
     },
     "publish": [
-      { "provider": "github", "owner": "uaitte", "repo": "eder-compras-app", "releaseType": "release" }
+      {
+        "provider": "github",
+        "owner": "uaitte",
+        "repo": "eder-compras-app",
+        "releaseType": "release"
+      }
     ]
   },
   "dependencies": {

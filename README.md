@@ -1,33 +1,47 @@
-# Eder Compras (Windows)
+# Eder Compras
 
-Janela Electron que abre o app "Eder Car · Compras" (Google Apps Script).
-Atualiza sozinho em todos os PCs via GitHub Releases.
+Programa para Windows do sistema **Eder Car · Compras**. Abre o sistema em uma janela própria, com atalho na área de trabalho, e **se atualiza sozinho** a cada versão nova.
 
-## Primeira vez (uma só vez)
-1. Crie um repositório **público** no GitHub chamado `eder-compras-app`.
-2. No `package.json`, troque `SEU_USUARIO_GITHUB` pelo seu usuário do GitHub.
-3. Envie esta pasta para o repositório:
-   ```
-   git init
-   git add -A
-   git commit -m "Primeira versao"
-   git branch -M main
-   git remote add origin https://github.com/SEU_USUARIO_GITHUB/eder-compras-app.git
-   git push -u origin main
-   ```
-4. No GitHub: **Settings → Actions → General → Workflow permissions → Read and write permissions** → Save.
-5. Publique a primeira versão:
-   ```
-   git tag v1.0.0
-   git push --tags
-   ```
-6. Em ~5 min, em **Releases** aparece o instalador `Eder Compras Setup 1.0.0.exe`. Instale em cada PC.
+[![Última versão](https://img.shields.io/github/v/release/uaitte/eder-compras-app?label=%C3%BAltima%20vers%C3%A3o)](https://github.com/uaitte/eder-compras-app/releases/latest)
 
-## Toda atualização depois
-Altere o que quiser (ex.: `main.js`) e dê dois cliques em `publicar.bat`
-(ou: `git add -A && git commit -m "x" && npm version patch && git push --follow-tags`).
-Os PCs com o programa instalado baixam a nova versão sozinhos e pedem para reiniciar.
+---
 
-## Observação
-O conteúdo do app (telas, planilha) fica no Google Apps Script e já atualiza sozinho
-ao reimplantar lá. Este GitHub atualiza o **programa do Windows** (a janela/atalho).
+## Instalação
+
+1. Acesse a página de **[Releases](https://github.com/uaitte/eder-compras-app/releases/latest)**.
+2. Baixe o arquivo **`Eder Compras Setup X.X.X.exe`**.
+3. Execute o instalador. Ele instala sozinho e cria o atalho na área de trabalho.
+
+> **Apareceu um aviso azul do Windows?** Na primeira instalação, clique em **Mais informações → Executar assim mesmo**. Isso é normal e não aparece nas atualizações seguintes.
+
+## Atualizações
+
+- Ao abrir o programa, e depois de tempos em tempos, ele verifica se há uma versão nova.
+- Se houver, baixa em segundo plano e mostra a mensagem **"Nova versão pronta"**.
+- Clique em **Reiniciar agora** para atualizar, ou em **Depois**: a atualização será instalada quando você fechar o programa.
+
+Depois da primeira instalação, você não precisa baixar nada manualmente.
+
+## Requisitos
+
+- Windows 10 ou superior (64 bits)
+- Conexão com a internet
+- Acesso ao sistema (login autorizado)
+
+## Dúvidas ou problemas
+
+| Situação | O que fazer |
+| --- | --- |
+| Tela "Sem conexão" | Verifique a internet. O programa tenta reconectar sozinho a cada 10 segundos |
+| O programa não atualiza | Feche e abra novamente, com a internet funcionando |
+| Qualquer outro problema | Entre em contato com o responsável (veja abaixo) |
+
+## Contato
+
+Responsável pelo sistema: **Miguel**
+
+E-mail: [migueledercar@gmail.com](mailto:migueledercar@gmail.com)
+
+---
+
+© Eder Car · Uso interno

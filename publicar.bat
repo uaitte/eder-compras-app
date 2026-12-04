@@ -1,11 +1,36 @@
 @echo off
-REM Publica uma nova versão: sobe o código e cria a tag; o GitHub gera o instalador sozinho.
-REM Uso: dê dois cliques. (precisa ter feito o passo de git/login uma vez)
+REM Publica uma nova versao. O titulo no GitHub fica "v1.0.3", "v1.0.4"...
 cd /d "%~dp0"
+
+REM 1) sobe o numero da versao no package.json (sem mexer no git ainda)
+call npm version patch --no-git-tag-version >nul
+if errorlevel 1 goto erro
+
+REM 2) le o numero novo
+for /f "usebackq" %%v in (`node -p "require('./package.json').version"`) do set VER=%%v
+
+REM 3) salva tudo em um unico commit chamado v1.0.X
 git add -A
-git commit -m "Atualizacao" 2>nul
-call npm version patch -m "Versao %%s"
-git push --follow-tags
+git commit -m "v%VER%"
+if errorlevel 1 goto erro
+
+REM 4) traz mudancas feitas direto no site (se houver), cria a tag e envia
+git pull --rebase
+if errorlevel 1 goto erro
+git tag v%VER%
+git push
+if errorlevel 1 goto erro
+git push origin v%VER%
+if errorlevel 1 goto erro
+
 echo.
-echo Pronto! Acompanhe em GitHub ^> aba Actions. Em ~5 min os outros PCs recebem a atualizacao.
+echo Versao v%VER% enviada! Acompanhe em GitHub ^> aba Actions.
+echo Em cerca de 5 minutos os outros PCs recebem a atualizacao.
 pause
+exit /b 0
+
+:erro
+echo.
+echo Algo deu errado. Copie a mensagem acima e envie para o suporte.
+pause
+exit /b 1

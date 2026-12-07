@@ -191,7 +191,7 @@ function iniciarAtualizador() {
   });
   const verificar = () => autoUpdater.checkForUpdates().catch(() => {});
   verificar();
-  setInterval(verificar, 30 * 60 * 1000);
+  setInterval(verificar, 5 * 60 * 1000);
 }
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }

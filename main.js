@@ -62,7 +62,8 @@ function criar() {
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      sandbox: true
+      sandbox: true,
+      preload: path.join(__dirname, 'impressao-preload.js')   // ponte da impressão direta
     }
   });
   const url = lerUrl();
@@ -117,7 +118,8 @@ function criar() {
 // Janela de aviso de atualização (visual do app, no lugar da caixa cinza do Windows).
 // Os botões são links "eder:reiniciar" / "eder:depois", interceptados em will-navigate
 // (assim não precisa de preload nem de arquivo extra no instalador).
-let popupAberto = false;
+let popupAberto = false, popAtual = null;
+let baixado = false, querReiniciar = false;
 function htmlAtualizacao(atual, nova, logo) {
   const e = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>' +
@@ -136,12 +138,25 @@ function htmlAtualizacao(atual, nova, logo) {
     'a:active{transform:scale(.97)}a:hover{filter:brightness(1.12)}' +
     'a.p{background:#2f5bea;color:#fff;box-shadow:0 4px 14px #2f5bea66}' +
     'a.s{background:#ffffff1a;color:#fff;border:1px solid #ffffff30}' +
+    '#pg{display:none;width:100%}' +
+    '#bar{height:10px;border-radius:6px;background:#ffffff1f;overflow:hidden;margin-bottom:10px}' +
+    '#fill{height:100%;width:0;background:#2f5bea;border-radius:6px;transition:width .3s}' +
+    '#pt{font-size:13px;color:#ffffffcc}' +
     '</style><body>' +
     (logo ? '<img class="logo" src="' + logo + '">' : '<div class="ok">⬆</div>') +
-    '<div class="sel">EDER CAR · COMPRAS</div><h1>Atualização pronta!</h1>' +
+    '<div class="sel">EDER CAR · COMPRAS</div><h1>Nova atualização encontrada!</h1>' +
     '<div class="v"><span>v' + e(atual) + '</span>→<span class="n">v' + e(nova) + '</span></div>' +
-    '<p>A nova versão já foi baixada. Reinicie o programa para concluir. Se escolher “Depois”, ela é instalada sozinha quando você fechar o programa.</p>' +
-    '<div class="bt"><a class="s" href="eder:depois">Depois</a><a class="p" href="eder:reiniciar">Reiniciar agora</a></div></body></html>';
+    '<p id="tx">O aplicativo precisa ser reiniciado para a atualização ser aplicada.</p>' +
+    '<div class="bt" id="bt"><a class="s" href="eder:depois" onclick="console.log(\'eder:depois\');return false">Reiniciar depois</a>' +
+    '<a class="p" href="eder:reiniciar" onclick="console.log(\'eder:reiniciar\');return false">Reiniciar agora</a></div>' +
+    '<div id="pg"><div id="bar"><div id="fill"></div></div><div id="pt">Baixando atualização… 0%</div></div>' +
+    '<script>function __modo(){document.getElementById("bt").style.display="none";document.getElementById("pg").style.display="block";document.getElementById("tx").textContent="Baixando a atualização. O aplicativo reinicia sozinho ao terminar."}' +
+    'function __p(n){document.getElementById("fill").style.width=n+"%";document.getElementById("pt").textContent=n>=100?"Reiniciando…":"Baixando atualização… "+n+"%"}</script>' +
+    '</body></html>';
+}
+function atualizarProgressoPopup(pct) {
+  if (popAtual && !popAtual.isDestroyed() && querReiniciar)
+    popAtual.webContents.executeJavaScript('__p(' + Math.round(pct) + ')').catch(() => {});
 }
 function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
   if (popupAberto || !janela || janela.isDestroyed()) return;
@@ -156,17 +171,30 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
   let decidido = false, exibido = false, vigia = null;
   const pop = new BrowserWindow({
     parent: janela, show: false, frame: false, resizable: false, minimizable: false, maximizable: false,
-    width: 440, height: 400, backgroundColor: '#060d4f',
+    width: 440, height: 420, backgroundColor: '#060d4f',
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
+  popAtual = pop;
+  // "Reiniciar agora": se já baixou, reinicia; senão espera o download (barra de progresso no pop-up)
+  const pedirReinicio = () => {
+    if (baixado) return true;
+    querReiniciar = true;
+    log('reinício pedido, aguardando download');
+    return false;
+  };
   const fechar = reiniciar => {
     if (decidido) return;
     decidido = true;
     clearTimeout(vigia);
-    popupAberto = false;
-    log(reiniciar ? 'usuário escolheu reiniciar' : 'usuário escolheu depois');
+    popupAberto = false; popAtual = null;
+    log(reiniciar ? 'usuário escolheu reiniciar agora' : 'usuário escolheu reiniciar depois');
     if (!pop.isDestroyed()) pop.destroy();
     if (reiniciar) aoReiniciar();
+  };
+  const agora = () => {
+    if (decidido) return;
+    if (pedirReinicio()) fechar(true);
+    else if (!pop.isDestroyed()) pop.webContents.executeJavaScript('__modo()').catch(() => {});
   };
   // plano B: se o pop-up não aparecer, usa a caixa nativa do Windows
   const alternativa = motivo => {
@@ -174,17 +202,18 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
     decidido = true;
     clearTimeout(vigia);
     log('pop-up falhou (' + motivo + '), usando caixa do Windows');
+    popAtual = null;
     if (!pop.isDestroyed()) pop.destroy();
     dialog.showMessageBox(janela && !janela.isDestroyed() ? janela : undefined, {
-      type: 'info', title: 'Eder Car · Compras', buttons: ['Depois', 'Reiniciar agora'], defaultId: 1, cancelId: 0,
-      message: 'Atualização pronta! (v' + app.getVersion() + ' → v' + versaoNova + ')',
-      detail: 'Reinicie para concluir. Se escolher "Depois", instala sozinha ao fechar o programa.'
-    }).then(r => { popupAberto = false; if (r.response === 1) aoReiniciar(); })
+      type: 'info', title: 'Eder Car · Compras', buttons: ['Reiniciar depois', 'Reiniciar agora'], defaultId: 1, cancelId: 0,
+      message: 'Nova atualização encontrada! (v' + app.getVersion() + ' → v' + versaoNova + ')',
+      detail: 'O aplicativo precisa ser reiniciado para a atualização ser aplicada.'
+    }).then(r => { popupAberto = false; if (r.response === 1 && pedirReinicio()) aoReiniciar(); })
       .catch(() => { popupAberto = false; });
   };
   const decidir = alvo => {
     const a = String(alvo || '');
-    if (a.indexOf('eder:reiniciar') === 0) fechar(true);
+    if (a.indexOf('eder:reiniciar') === 0) agora();
     else if (a.indexOf('eder:depois') === 0) fechar(false);
   };
   const bloquear = (ev, alvo) => {
@@ -194,10 +223,14 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
   };
   pop.webContents.on('will-navigate', bloquear);
   pop.webContents.on('will-frame-navigate', bloquear);
+  // os botões avisam via console.log('eder:...') (funciona em qualquer versão do Electron)
+  pop.webContents.on('console-message', (ev, level, message) => {
+    decidir(typeof message === 'string' ? message : (ev && ev.message));
+  });
   pop.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   pop.webContents.on('before-input-event', (ev, input) => {
     if (input.type === 'keyDown' && input.key === 'Escape') { ev.preventDefault(); fechar(false); }
-    if (input.type === 'keyDown' && input.key === 'Enter') { ev.preventDefault(); fechar(true); }
+    if (input.type === 'keyDown' && input.key === 'Enter') { ev.preventDefault(); agora(); }
   });
   pop.webContents.on('did-fail-load', (e, code, desc) => { if (code !== -3) alternativa('load ' + code + ' ' + desc); });
   pop.once('ready-to-show', () => {
@@ -207,7 +240,7 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
     pop.center(); pop.show(); pop.focus();
     log('pop-up exibido');
   });
-  pop.on('closed', () => { clearTimeout(vigia); if (!decidido) { decidido = true; popupAberto = false; } });
+  pop.on('closed', () => { clearTimeout(vigia); if (!decidido) { decidido = true; popupAberto = false; popAtual = null; } });
   vigia = setTimeout(() => { if (!exibido) alternativa('timeout 4s'); }, 4000);
   pop.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlAtualizacao(app.getVersion(), versaoNova, logo)))
     .catch(e => alternativa('loadURL ' + (e && e.message)));
@@ -216,26 +249,57 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
 function iniciarAtualizador() {
   if (!app.isPackaged) return;
   let autoUpdater;
-  try { ({ autoUpdater } = require('electron-updater')); } catch (e) { return; }
-  autoUpdater.autoDownload = true;
+  let CancellationToken;
+  try { ({ autoUpdater, CancellationToken } = require('electron-updater')); } catch (e) { return; }
+  autoUpdater.autoDownload = false;            // o download é iniciado manualmente (com log e vigia)
+  autoUpdater.disableDifferentialDownload = true;   // o download diferencial travava sem erro
   autoUpdater.autoInstallOnAppQuit = true;   // se o usuário escolher "Depois", instala ao fechar
   log('versão instalada ' + app.getVersion());
   autoUpdater.on('error', (e) => log('ERRO: ' + (e && e.message ? String(e.message).split('\n')[0] : e)));
-  autoUpdater.on('update-available', (i) => log('achou versão ' + (i && i.version)));
+  let baixando = false, token = null, ultimoSinal = 0;
+  const iniciarDownload = () => {
+    if (baixando) return;
+    baixando = true; ultimoSinal = Date.now();
+    token = new CancellationToken();
+    log('iniciando download');
+    autoUpdater.downloadUpdate(token)
+      .catch(e => log('ERRO download: ' + (e && e.message ? String(e.message).split('\n')[0] : e)))
+      .finally(() => { baixando = false; });
+  };
+  const avisadas = new Set();   // não repete o pop-up da mesma versão a cada 5 min
+  autoUpdater.on('update-available', (i) => {
+    const v = i && i.version;
+    log('achou versão ' + v);
+    iniciarDownload();
+    if (v && !avisadas.has(v)) {
+      avisadas.add(v);
+      baixado = false; querReiniciar = false;
+      mostrarPopupAtualizacao(v, () => autoUpdater.quitAndInstall());
+    }
+  });
   autoUpdater.on('update-not-available', () => log('nenhuma versão mais nova'));
   let ultimoPct = -10;
   autoUpdater.on('download-progress', (p) => {
+    ultimoSinal = Date.now();
+    atualizarProgressoPopup(p.percent);
     if (p.percent - ultimoPct >= 10) { ultimoPct = p.percent; log('baixando ' + Math.round(p.percent) + '%'); }
   });
   autoUpdater.on('checking-for-update', () => log('verificando...'));
-  const avisadas = new Set();   // não repete o pop-up da mesma versão a cada 5 min
   autoUpdater.on('update-downloaded', (info) => {
     log('download concluído ' + (info && info.version));
-    if (info && avisadas.has(info.version)) return;
-    if (info) avisadas.add(info.version);
-    mostrarPopupAtualizacao(info && info.version, () => autoUpdater.quitAndInstall());
+    baixado = true;
+    atualizarProgressoPopup(100);
+    if (querReiniciar) { log('reiniciando para instalar'); setTimeout(() => autoUpdater.quitAndInstall(), 600); }
   });
-  const verificar = () => autoUpdater.checkForUpdates().catch(() => {});
+  const verificar = () => {
+    // download parado há mais de 3 min: cancela e tenta de novo
+    if (baixando && Date.now() - ultimoSinal > 3 * 60 * 1000) {
+      log('download parado, cancelando para tentar de novo');
+      try { token.cancel(); } catch (e) {}
+      baixando = false;
+    }
+    autoUpdater.checkForUpdates().catch(e => log('ERRO verificação: ' + (e && e.message ? String(e.message).split('\n')[0] : e)));
+  };
   verificar();
   setInterval(verificar, 5 * 60 * 1000);
 }
@@ -249,6 +313,7 @@ else {
       await session.defaultSession.clearCache();
       await session.defaultSession.clearStorageData({ storages: ['cachestorage', 'serviceworkers'] });
     } catch (e) {}
+    require('./impressao-main').registrar();   // impressão direta / escolha da impressora
     criar();
     iniciarAtualizador();
   });

@@ -1,12 +1,13 @@
 {
   "name": "eder-compras",
-  "version": "1.0.12",
+  "version": "1.1.0",
   "description": "Eder Car - Controle de Compras",
   "author": "Eder Car",
   "main": "main.js",
   "scripts": {
     "start": "electron .",
     "build": "electron-builder --win --publish never",
+    "bump": "node bump-version.js",
     "release": "electron-builder --win --publish always"
   },
   "build": {

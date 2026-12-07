@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu, session } = require('electron');
+const { app, BrowserWindow, shell, Menu, session, dialog, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -147,27 +147,51 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
   if (popupAberto || !janela || janela.isDestroyed()) return;
   popupAberto = true;
   log('abrindo pop-up');
+  // logo reduzida (evita data: URL gigante, que o Chromium pode recusar em silêncio)
   let logo = '';
-  try { logo = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'icone.png')).toString('base64'); } catch (e) {}
-  let decidido = false;
+  try {
+    const img = nativeImage.createFromPath(path.join(__dirname, 'icone.png'));
+    if (!img.isEmpty()) logo = img.resize({ width: 152, height: 152 }).toDataURL();
+  } catch (e) { log('logo falhou: ' + e.message); }
+  let decidido = false, exibido = false, vigia = null;
   const pop = new BrowserWindow({
-    parent: janela, modal: true, show: true, frame: false, resizable: false, minimizable: false, maximizable: false,
-    width: 440, height: 400, backgroundColor: '#060d4f', skipTaskbar: false, alwaysOnTop: true,
+    parent: janela, show: false, frame: false, resizable: false, minimizable: false, maximizable: false,
+    width: 440, height: 400, backgroundColor: '#060d4f',
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   const fechar = reiniciar => {
     if (decidido) return;
     decidido = true;
+    clearTimeout(vigia);
     popupAberto = false;
+    log(reiniciar ? 'usuário escolheu reiniciar' : 'usuário escolheu depois');
     if (!pop.isDestroyed()) pop.destroy();
     if (reiniciar) aoReiniciar();
+  };
+  // plano B: se o pop-up não aparecer, usa a caixa nativa do Windows
+  const alternativa = motivo => {
+    if (decidido) return;
+    decidido = true;
+    clearTimeout(vigia);
+    log('pop-up falhou (' + motivo + '), usando caixa do Windows');
+    if (!pop.isDestroyed()) pop.destroy();
+    dialog.showMessageBox(janela && !janela.isDestroyed() ? janela : undefined, {
+      type: 'info', title: 'Eder Car · Compras', buttons: ['Depois', 'Reiniciar agora'], defaultId: 1, cancelId: 0,
+      message: 'Atualização pronta! (v' + app.getVersion() + ' → v' + versaoNova + ')',
+      detail: 'Reinicie para concluir. Se escolher "Depois", instala sozinha ao fechar o programa.'
+    }).then(r => { popupAberto = false; if (r.response === 1) aoReiniciar(); })
+      .catch(() => { popupAberto = false; });
   };
   const decidir = alvo => {
     const a = String(alvo || '');
     if (a.indexOf('eder:reiniciar') === 0) fechar(true);
     else if (a.indexOf('eder:depois') === 0) fechar(false);
   };
-  const bloquear = (ev, alvo) => { ev.preventDefault(); decidir(alvo || (ev && ev.url)); };
+  const bloquear = (ev, alvo) => {
+    const d = String(alvo || (ev && ev.url) || '');
+    if (d.indexOf('eder:') === 0) { ev.preventDefault(); decidir(d); }
+    else if (d.indexOf('data:') !== 0) ev.preventDefault();
+  };
   pop.webContents.on('will-navigate', bloquear);
   pop.webContents.on('will-frame-navigate', bloquear);
   pop.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
@@ -175,13 +199,18 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
     if (input.type === 'keyDown' && input.key === 'Escape') { ev.preventDefault(); fechar(false); }
     if (input.type === 'keyDown' && input.key === 'Enter') { ev.preventDefault(); fechar(true); }
   });
-  pop.on('closed', () => { popupAberto = false; });
-  if (janela.isMinimized()) janela.restore();
-  pop.center();
-  pop.show();
-  pop.focus();
-  pop.moveTop();
-  pop.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlAtualizacao(app.getVersion(), versaoNova, logo)));
+  pop.webContents.on('did-fail-load', (e, code, desc) => { if (code !== -3) alternativa('load ' + code + ' ' + desc); });
+  pop.once('ready-to-show', () => {
+    if (decidido || pop.isDestroyed()) return;
+    exibido = true;
+    if (janela && !janela.isDestroyed() && janela.isMinimized()) janela.restore();
+    pop.center(); pop.show(); pop.focus();
+    log('pop-up exibido');
+  });
+  pop.on('closed', () => { clearTimeout(vigia); if (!decidido) { decidido = true; popupAberto = false; } });
+  vigia = setTimeout(() => { if (!exibido) alternativa('timeout 4s'); }, 4000);
+  pop.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlAtualizacao(app.getVersion(), versaoNova, logo)))
+    .catch(e => alternativa('loadURL ' + (e && e.message)));
 }
 
 function iniciarAtualizador() {
@@ -198,8 +227,12 @@ function iniciarAtualizador() {
   autoUpdater.on('download-progress', (p) => {
     if (p.percent - ultimoPct >= 10) { ultimoPct = p.percent; log('baixando ' + Math.round(p.percent) + '%'); }
   });
+  autoUpdater.on('checking-for-update', () => log('verificando...'));
+  const avisadas = new Set();   // não repete o pop-up da mesma versão a cada 5 min
   autoUpdater.on('update-downloaded', (info) => {
     log('download concluído ' + (info && info.version));
+    if (info && avisadas.has(info.version)) return;
+    if (info) avisadas.add(info.version);
     mostrarPopupAtualizacao(info && info.version, () => autoUpdater.quitAndInstall());
   });
   const verificar = () => autoUpdater.checkForUpdates().catch(() => {});

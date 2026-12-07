@@ -1,15 +1,15 @@
 @echo off
-REM Publica uma nova versao. O titulo no GitHub fica "v1.0.3", "v1.0.4"...
+REM Publica uma nova versao. O titulo no GitHub fica "v1.1.0", "v1.1.1"...
 cd /d "%~dp0"
 
-REM 1) sobe o numero da versao no package.json (sem mexer no git ainda)
-call npm version patch --no-git-tag-version >nul
+REM 1) sobe a versao (patch ate 10; depois 1.0.10 -> 1.1.0, ver bump-version.js)
+call node bump-version.js >nul
 if errorlevel 1 goto erro
 
 REM 2) le o numero novo
 for /f "usebackq" %%v in (`node -p "require('./package.json').version"`) do set VER=%%v
 
-REM 3) salva tudo em um unico commit chamado v1.0.X
+REM 3) salva tudo em um unico commit chamado v%VER%
 git add -A
 git commit -m "v%VER%"
 if errorlevel 1 goto erro

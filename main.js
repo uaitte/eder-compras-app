@@ -2,6 +2,11 @@ const { app, BrowserWindow, shell, Menu, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
+// Log do atualizador: %APPDATA%\eder-compras\atualizador.log
+const log = t => {
+  try { fs.appendFileSync(path.join(app.getPath('userData'), 'atualizador.log'), new Date().toISOString() + ' ' + t + '\n'); } catch (e) {}
+};
+
 function lerUrl() {
   try {
     const cfg = JSON.parse(fs.readFileSync(path.join(__dirname, 'config.json'), 'utf8'));
@@ -105,7 +110,7 @@ function criar() {
 
 // ---------------------------------------------------------------------------
 // ATUALIZAÇÃO AUTOMÁTICA via GitHub Releases (electron-updater)
-// Ao abrir (e a cada 30 min) o programa procura uma versão nova no GitHub,
+// Ao abrir (e a cada 5 min) o programa procura uma versão nova no GitHub,
 // baixa em segundo plano e oferece reiniciar para instalar.
 // Só funciona no programa instalado (não em "npm start").
 // ---------------------------------------------------------------------------
@@ -141,12 +146,13 @@ function htmlAtualizacao(atual, nova, logo) {
 function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
   if (popupAberto || !janela || janela.isDestroyed()) return;
   popupAberto = true;
+  log('abrindo pop-up');
   let logo = '';
   try { logo = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'icone.png')).toString('base64'); } catch (e) {}
   let decidido = false;
   const pop = new BrowserWindow({
-    parent: janela, modal: true, show: false, frame: false, resizable: false, minimizable: false, maximizable: false,
-    width: 440, height: 400, backgroundColor: '#060d4f', skipTaskbar: true,
+    parent: janela, modal: true, show: true, frame: false, resizable: false, minimizable: false, maximizable: false,
+    width: 440, height: 400, backgroundColor: '#060d4f', skipTaskbar: false, alwaysOnTop: true,
     webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
   });
   const fechar = reiniciar => {
@@ -170,7 +176,11 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
     if (input.type === 'keyDown' && input.key === 'Enter') { ev.preventDefault(); fechar(true); }
   });
   pop.on('closed', () => { popupAberto = false; });
-  pop.once('ready-to-show', () => pop.show());
+  if (janela.isMinimized()) janela.restore();
+  pop.center();
+  pop.show();
+  pop.focus();
+  pop.moveTop();
   pop.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlAtualizacao(app.getVersion(), versaoNova, logo)));
 }
 
@@ -180,13 +190,16 @@ function iniciarAtualizador() {
   try { ({ autoUpdater } = require('electron-updater')); } catch (e) { return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;   // se o usuário escolher "Depois", instala ao fechar
-  // registra o que o atualizador faz em %APPDATA%\Eder Compras\atualizador.log (para descobrir por que não atualizou)
-  const log = t => { try { fs.appendFileSync(path.join(app.getPath('userData'), 'atualizador.log'), new Date().toISOString() + ' ' + t + '\n'); } catch (e) {} };
   log('versão instalada ' + app.getVersion());
   autoUpdater.on('error', (e) => log('ERRO: ' + (e && e.message ? String(e.message).split('\n')[0] : e)));
   autoUpdater.on('update-available', (i) => log('achou versão ' + (i && i.version)));
   autoUpdater.on('update-not-available', () => log('nenhuma versão mais nova'));
+  let ultimoPct = -10;
+  autoUpdater.on('download-progress', (p) => {
+    if (p.percent - ultimoPct >= 10) { ultimoPct = p.percent; log('baixando ' + Math.round(p.percent) + '%'); }
+  });
   autoUpdater.on('update-downloaded', (info) => {
+    log('download concluído ' + (info && info.version));
     mostrarPopupAtualizacao(info && info.version, () => autoUpdater.quitAndInstall());
   });
   const verificar = () => autoUpdater.checkForUpdates().catch(() => {});

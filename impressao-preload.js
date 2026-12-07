@@ -13,7 +13,7 @@ window.addEventListener('message', async ev => {
     else if (d.op === 'atual') r = await ipcRenderer.invoke('ec:atual');
     else if (d.op === 'impressoras') r = await ipcRenderer.invoke('ec:impressoras');
     else if (d.op === 'definir') r = await ipcRenderer.invoke('ec:definir', d.nome);
-    else if (d.op === 'imprimir') r = await ipcRenderer.invoke('ec:imprimir', d.html);
+    else if (d.op === 'imprimir') r = await ipcRenderer.invoke('ec:imprimir', d.html, d.modo);
   } catch (err) { r = { ok: false, motivo: String(err.message || err) }; }
   ev.source.postMessage({ ederEC: 1, id: d.id, r: r }, ev.origin);
 });

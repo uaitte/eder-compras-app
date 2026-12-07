@@ -1,4 +1,4 @@
-const { app, BrowserWindow, shell, Menu, session, dialog } = require('electron');
+const { app, BrowserWindow, shell, Menu, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 
@@ -109,6 +109,71 @@ function criar() {
 // baixa em segundo plano e oferece reiniciar para instalar.
 // Só funciona no programa instalado (não em "npm start").
 // ---------------------------------------------------------------------------
+// Janela de aviso de atualização (visual do app, no lugar da caixa cinza do Windows).
+// Os botões são links "eder:reiniciar" / "eder:depois", interceptados em will-navigate
+// (assim não precisa de preload nem de arquivo extra no instalador).
+let popupAberto = false;
+function htmlAtualizacao(atual, nova, logo) {
+  const e = t => String(t == null ? '' : t).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  return '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><style>' +
+    '*{box-sizing:border-box}html,body{height:100%;margin:0}' +
+    'body{font-family:Segoe UI,Roboto,Arial,sans-serif;color:#fff;background:radial-gradient(120% 90% at 50% 0%,#1a2a9c 0%,#060d4f 62%);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:26px 30px;user-select:none;-webkit-app-region:drag;border:1px solid #2f5bea66;overflow:hidden}' +
+    '.logo{width:76px;height:76px;border-radius:18px;box-shadow:0 8px 24px rgba(0,0,0,.45);margin-bottom:14px}' +
+    '.ok{width:76px;height:76px;border-radius:18px;background:#2f5bea;display:flex;align-items:center;justify-content:center;font-size:38px;margin-bottom:14px;box-shadow:0 8px 24px rgba(0,0,0,.45)}' +
+    '.sel{font-size:11px;font-weight:700;letter-spacing:.22em;color:#8fb0ff;margin-bottom:6px}' +
+    'h1{font-size:22px;margin:0 0 12px;font-weight:800}' +
+    '.v{display:flex;align-items:center;justify-content:center;gap:10px;margin-bottom:14px;font-size:14px}' +
+    '.v span{background:#ffffff14;border:1px solid #ffffff26;border-radius:20px;padding:4px 14px;font-weight:600}' +
+    '.v span.n{background:#1e8e4e;border-color:#1e8e4e}' +
+    'p{margin:0 0 20px;font-size:13.5px;line-height:1.5;color:#ffffffcc;max-width:340px}' +
+    '.bt{display:flex;gap:10px;width:100%;-webkit-app-region:no-drag}' +
+    'a{flex:1;text-decoration:none;font-weight:700;font-size:14.5px;padding:13px 10px;border-radius:10px;cursor:pointer;transition:filter .15s,transform .1s}' +
+    'a:active{transform:scale(.97)}a:hover{filter:brightness(1.12)}' +
+    'a.p{background:#2f5bea;color:#fff;box-shadow:0 4px 14px #2f5bea66}' +
+    'a.s{background:#ffffff1a;color:#fff;border:1px solid #ffffff30}' +
+    '</style><body>' +
+    (logo ? '<img class="logo" src="' + logo + '">' : '<div class="ok">⬆</div>') +
+    '<div class="sel">EDER CAR · COMPRAS</div><h1>Atualização pronta!</h1>' +
+    '<div class="v"><span>v' + e(atual) + '</span>→<span class="n">v' + e(nova) + '</span></div>' +
+    '<p>A nova versão já foi baixada. Reinicie o programa para concluir. Se escolher “Depois”, ela é instalada sozinha quando você fechar o programa.</p>' +
+    '<div class="bt"><a class="s" href="eder:depois">Depois</a><a class="p" href="eder:reiniciar">Reiniciar agora</a></div></body></html>';
+}
+function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
+  if (popupAberto || !janela || janela.isDestroyed()) return;
+  popupAberto = true;
+  let logo = '';
+  try { logo = 'data:image/png;base64,' + fs.readFileSync(path.join(__dirname, 'icone.png')).toString('base64'); } catch (e) {}
+  let decidido = false;
+  const pop = new BrowserWindow({
+    parent: janela, modal: true, show: false, frame: false, resizable: false, minimizable: false, maximizable: false,
+    width: 440, height: 400, backgroundColor: '#060d4f', skipTaskbar: true,
+    webPreferences: { nodeIntegration: false, contextIsolation: true, sandbox: true }
+  });
+  const fechar = reiniciar => {
+    if (decidido) return;
+    decidido = true;
+    popupAberto = false;
+    if (!pop.isDestroyed()) pop.destroy();
+    if (reiniciar) aoReiniciar();
+  };
+  const decidir = alvo => {
+    const a = String(alvo || '');
+    if (a.indexOf('eder:reiniciar') === 0) fechar(true);
+    else if (a.indexOf('eder:depois') === 0) fechar(false);
+  };
+  const bloquear = (ev, alvo) => { ev.preventDefault(); decidir(alvo || (ev && ev.url)); };
+  pop.webContents.on('will-navigate', bloquear);
+  pop.webContents.on('will-frame-navigate', bloquear);
+  pop.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  pop.webContents.on('before-input-event', (ev, input) => {
+    if (input.type === 'keyDown' && input.key === 'Escape') { ev.preventDefault(); fechar(false); }
+    if (input.type === 'keyDown' && input.key === 'Enter') { ev.preventDefault(); fechar(true); }
+  });
+  pop.on('closed', () => { popupAberto = false; });
+  pop.once('ready-to-show', () => pop.show());
+  pop.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(htmlAtualizacao(app.getVersion(), versaoNova, logo)));
+}
+
 function iniciarAtualizador() {
   if (!app.isPackaged) return;
   let autoUpdater;
@@ -117,15 +182,7 @@ function iniciarAtualizador() {
   autoUpdater.autoInstallOnAppQuit = true;   // se o usuário escolher "Depois", instala ao fechar
   autoUpdater.on('error', () => {});          // sem internet / sem release: ignora em silêncio
   autoUpdater.on('update-downloaded', (info) => {
-    if (!janela || janela.isDestroyed()) return;
-    dialog.showMessageBox(janela, {
-      type: 'info',
-      buttons: ['Reiniciar agora', 'Depois'],
-      defaultId: 0, cancelId: 1,
-      title: 'Atualização disponível',
-      message: 'Nova versão ' + info.version + ' pronta.',
-      detail: 'Reinicie o programa para concluir a atualização.'
-    }).then((r) => { if (r.response === 0) autoUpdater.quitAndInstall(); });
+    mostrarPopupAtualizacao(info && info.version, () => autoUpdater.quitAndInstall());
   });
   const verificar = () => autoUpdater.checkForUpdates().catch(() => {});
   verificar();

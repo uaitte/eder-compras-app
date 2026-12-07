@@ -1,6 +1,6 @@
 {
   "name": "eder-compras",
-  "version": "1.0.5",
+  "version": "1.0.1",
   "description": "Eder Car - Controle de Compras",
   "author": "Eder Car",
   "main": "main.js",
@@ -30,7 +30,6 @@
       "oneClick": true,
       "perMachine": false,
       "runAfterFinish": true,
-      "artifactName": "EderCompras-Setup.${ext}",
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true
     },
@@ -38,8 +37,7 @@
       {
         "provider": "github",
         "owner": "uaitte",
-        "repo": "eder-compras-app",
-        "releaseType": "release"
+        "repo": "eder-compras-app"
       }
     ]
   },

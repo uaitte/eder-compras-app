@@ -1,6 +1,7 @@
-const { app, BrowserWindow, shell, Menu, session, dialog, nativeImage } = require('electron');
+const { app, BrowserWindow, shell, Menu, Tray, clipboard, session, dialog, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
 // Log do atualizador: %APPDATA%\eder-compras\atualizador.log
 const log = t => {
@@ -51,10 +52,128 @@ const aviso = (titulo, texto) => 'data:text/html;charset=utf-8,' + encodeURIComp
 
 let janela;
 let timerReconexao = null;
+
+// ---------------------------------------------------------------------------
+// BANDEJA DO SISTEMA (ícone perto do relógio) + iniciar com o Windows
+// Fechar a janela (X) só esconde o app; para sair de vez: botão direito no ícone > Sair.
+// Impressora e modo de impressão ficam em impressao.json (o mesmo arquivo da tela de configuração do app).
+// ---------------------------------------------------------------------------
+const iniciouOculto = process.argv.includes('--oculto');
+let sair = false;          // true = o usuário pediu para sair de verdade (senão, fechar só esconde)
+let tray = null;
+app.on('before-quit', () => { sair = true; });
+
+const arqPrefs = () => path.join(app.getPath('userData'), 'preferencias.json');
+const lerPrefs = () => { try { return JSON.parse(fs.readFileSync(arqPrefs(), 'utf8')); } catch (e) { return {}; } };
+const salvarPrefs = n => { try { fs.writeFileSync(arqPrefs(), JSON.stringify(Object.assign(lerPrefs(), n), null, 2)); } catch (e) { log('ERRO prefs: ' + e.message); } };
+const impCfg = () => { try { return require('./impressao-main').lerCfg(); } catch (e) { return {}; } };
+const impSalvar = n => { try { const m = require('./impressao-main'); m.gravarCfg(Object.assign(m.lerCfg(), n)); } catch (e) { log('ERRO config impressão: ' + e.message); } };
+const iniciarComWindowsAtivo = () => lerPrefs().iniciarComWindows === true;
+
+function mostrarJanela() {
+  const w = janela;
+  if (!w || w.isDestroyed()) return;
+  if (w.isMinimized()) w.restore();
+  w.show(); w.focus();
+}
+function aplicarInicioComWindows() {
+  if (process.platform !== 'win32' || !app.isPackaged) return;   // só no programa instalado
+  try { app.setLoginItemSettings({ openAtLogin: iniciarComWindowsAtivo(), path: process.execPath, args: ['--oculto'] }); }
+  catch (e) { log('iniciar com o Windows: ' + e.message); }
+}
+function textoVersao() {
+  return [
+    'Eder Car · Compras v' + app.getVersion() + (app.isPackaged ? '' : ' (modo desenvolvimento)'),
+    'Electron ' + process.versions.electron + ' · Chromium ' + process.versions.chrome,
+    'Windows ' + os.release() + ' (' + os.arch() + ')',
+    'Atualização automática: ' + (app.isPackaged ? 'ligada' : 'desligada')
+  ].join('\n');
+}
+function ultimosBytes(f, max) {
+  try {
+    const st = fs.statSync(f), fd = fs.openSync(f, 'r'), len = Math.min(st.size, max), buf = Buffer.alloc(len);
+    fs.readSync(fd, buf, 0, len, st.size - len); fs.closeSync(fd);
+    return buf.toString('utf8');
+  } catch (e) { return '(sem arquivo)'; }
+}
+function gerarDiagnostico() {
+  const d = new Date(), z = n => String(n).padStart(2, '0');
+  const nome = 'edercompras-diagnostico-' + d.getFullYear() + z(d.getMonth() + 1) + z(d.getDate()) + '-' + z(d.getHours()) + z(d.getMinutes()) + '.txt';
+  let destino;
+  try { destino = path.join(app.getPath('desktop'), nome); fs.mkdirSync(path.dirname(destino), { recursive: true }); }
+  catch (e) { destino = path.join(app.getPath('userData'), nome); }
+  const c = impCfg();
+  fs.writeFileSync(destino, [
+    '=== Eder Car · Compras — diagnóstico ===',
+    'Gerado em: ' + d.toLocaleString('pt-BR'), '',
+    textoVersao(),
+    'Computador: ' + os.hostname() + ' · memória livre ' + Math.round(os.freemem() / 1048576) + ' MB de ' + Math.round(os.totalmem() / 1048576) + ' MB',
+    'Iniciar com o Windows: ' + (iniciarComWindowsAtivo() ? 'sim' : 'não'),
+    'Impressão: modo ' + (c.modo || 'previa') + ' · impressora ' + (c.impressora || '(padrão do Windows)'), '',
+    '=== Log do atualizador (últimos ~100 KB) ===',
+    ultimosBytes(path.join(app.getPath('userData'), 'atualizador.log'), 100000)
+  ].join('\n'), 'utf8');
+  return destino;
+}
+function mostrarVersao() {
+  const alvo = janela && !janela.isDestroyed() && janela.isVisible() ? janela : undefined;
+  dialog.showMessageBox(alvo, {
+    type: 'info', title: 'Versão', message: 'Eder Car · Compras', detail: textoVersao(),
+    buttons: ['Fechar', 'Copiar versão', 'Gerar diagnóstico'], defaultId: 0, cancelId: 0, noLink: true
+  }).then(r => {
+    if (r.response === 1) clipboard.writeText(textoVersao());
+    if (r.response === 2) { try { shell.showItemInFolder(gerarDiagnostico()); } catch (e) { log('ERRO diagnóstico: ' + e.message); } }
+  }).catch(() => {});
+}
+function montarMenuBandeja(impressoras) {
+  const c = impCfg();
+  const modoAtual = ['previa', 'dialogo', 'silenciosa'].includes(c.modo) ? c.modo : 'previa';
+  const modo = (m, rotulo) => ({ label: rotulo, type: 'radio', checked: modoAtual === m, click: () => impSalvar({ modo: m }) });
+  return Menu.buildFromTemplate([
+    { label: 'Abrir Eder Car · Compras', click: mostrarJanela },
+    { type: 'separator' },
+    {
+      label: 'Impressão',
+      submenu: [
+        modo('previa', 'Só abrir a visualização (padrão)'),
+        modo('dialogo', 'Abrir já a janela de imprimir'),
+        modo('silenciosa', 'Imprimir direto (sem perguntar)'),
+        { type: 'separator' },
+        { label: 'Impressora', enabled: false },
+        { label: 'Padrão do Windows', type: 'radio', checked: !c.impressora, click: () => impSalvar({ impressora: '' }) },
+        ...impressoras.map(i => ({ label: i.displayName || i.name, type: 'radio', checked: c.impressora === i.name, click: () => impSalvar({ impressora: i.name }) }))
+      ]
+    },
+    {
+      label: 'Iniciar com o Windows', type: 'checkbox', checked: iniciarComWindowsAtivo(), enabled: app.isPackaged,
+      click: item => { salvarPrefs({ iniciarComWindows: item.checked }); aplicarInicioComWindows(); }
+    },
+    { type: 'separator' },
+    { label: 'Versão e diagnóstico…', click: mostrarVersao },
+    { label: 'Abrir pasta do log', click: () => { try { shell.showItemInFolder(path.join(app.getPath('userData'), 'atualizador.log')); } catch (e) {} } },
+    { type: 'separator' },
+    { label: 'Sair', click: () => { sair = true; app.quit(); } }
+  ]);
+}
+function criarBandeja() {
+  if (tray) return;
+  try {
+    tray = new Tray(nativeImage.createFromPath(path.join(__dirname, 'icone.ico')));
+    tray.setToolTip('Eder Car · Compras v' + app.getVersion());
+    tray.on('click', mostrarJanela);
+    tray.on('double-click', mostrarJanela);
+    tray.on('right-click', async () => {
+      let impressoras = [];
+      try { impressoras = await janela.webContents.getPrintersAsync(); } catch (e) {}
+      tray.popUpContextMenu(montarMenuBandeja(impressoras));
+    });
+  } catch (e) { log('ícone da bandeja indisponível: ' + e.message); tray = null; }
+}
 function criar() {
   Menu.setApplicationMenu(null);
   janela = new BrowserWindow({
     width: 1280, height: 820, minWidth: 380, minHeight: 500,
+    show: !iniciouOculto,
     title: 'Eder Car · Compras',
     icon: path.join(__dirname, 'icone.ico'),
     backgroundColor: '#060d4f',
@@ -64,6 +183,16 @@ function criar() {
       contextIsolation: true,
       sandbox: true,
       preload: path.join(__dirname, 'impressao-preload.js')   // ponte da impressão direta
+    }
+  });
+  janela.on('session-end', () => { sair = true; });   // desligar/sair do Windows não pode ser barrado
+  janela.on('close', ev => {
+    if (sair || !tray) return;
+    ev.preventDefault();
+    janela.hide();
+    if (!lerPrefs().avisouBandeja) {
+      salvarPrefs({ avisouBandeja: true });
+      try { tray.displayBalloon({ iconType: 'info', title: 'Eder Car · Compras', content: 'O programa continua aberto aqui perto do relógio. Para sair de vez, clique com o botão direito no ícone e escolha "Sair".' }); } catch (e) {}
     }
   });
   const url = lerUrl();
@@ -236,7 +365,7 @@ function mostrarPopupAtualizacao(versaoNova, aoReiniciar) {
   pop.once('ready-to-show', () => {
     if (decidido || pop.isDestroyed()) return;
     exibido = true;
-    if (janela && !janela.isDestroyed() && janela.isMinimized()) janela.restore();
+    if (janela && !janela.isDestroyed()) { if (janela.isMinimized()) janela.restore(); if (!janela.isVisible()) janela.show(); }
     pop.center(); pop.show(); pop.focus();
     log('pop-up exibido');
   });
@@ -274,7 +403,7 @@ function iniciarAtualizador() {
     if (v && !avisadas.has(v)) {
       avisadas.add(v);
       baixado = false; querReiniciar = false;
-      mostrarPopupAtualizacao(v, () => autoUpdater.quitAndInstall());
+      mostrarPopupAtualizacao(v, () => { sair = true; autoUpdater.quitAndInstall(); });
     }
   });
   autoUpdater.on('update-not-available', () => log('nenhuma versão mais nova'));
@@ -289,7 +418,7 @@ function iniciarAtualizador() {
     log('download concluído ' + (info && info.version));
     baixado = true;
     atualizarProgressoPopup(100);
-    if (querReiniciar) { log('reiniciando para instalar'); setTimeout(() => autoUpdater.quitAndInstall(), 600); }
+    if (querReiniciar) { log('reiniciando para instalar'); setTimeout(() => { sair = true; autoUpdater.quitAndInstall(); }, 600); }
   });
   const verificar = () => {
     // download parado há mais de 3 min: cancela e tenta de novo
@@ -306,7 +435,7 @@ function iniciarAtualizador() {
 
 if (!app.requestSingleInstanceLock()) { app.quit(); }
 else {
-  app.on('second-instance', () => { if (janela) { if (janela.isMinimized()) janela.restore(); janela.focus(); } });
+  app.on('second-instance', () => mostrarJanela());
   app.whenReady().then(async () => {
     // sempre abre a versão mais nova do app (sem cache antigo)
     try {
@@ -316,7 +445,9 @@ else {
     try { require('./impressao-main').registrar(); }   // impressão direta / escolha da impressora
     catch (e) { log('ERRO impressão: ' + (e && e.message ? e.message : e)); }   // nunca deixa o app sem abrir
     criar();
+    criarBandeja();
+    aplicarInicioComWindows();
     iniciarAtualizador();
   });
-  app.on('window-all-closed', () => app.quit());
+  app.on('window-all-closed', () => { if (!tray || sair) app.quit(); });
 }

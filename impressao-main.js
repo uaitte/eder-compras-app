@@ -9,6 +9,76 @@ const gravarCfg = c => fs.writeFileSync(arqCfg(), JSON.stringify(c));
 // só aceita pedidos vindos da página do Apps Script
 const confiavel = e => !!(e.senderFrame && /^https:\/\/script\.google\.com\//.test(e.senderFrame.url));
 
+// ---------- Ícone de imprimir do visualizador de PDF -> impressora escolhida, sem perguntar ----------
+// (mesmo comportamento do Edercar Oficina). Clicar na impressora do visualizador, ou Ctrl+P,
+// imprime direto na impressora escolhida na tela de configuração (ou na padrão do Windows).
+const MARCA = '__EDERCAR_IMPRIMIR__';
+const SCRIPT_ICONE = `(function () {
+  if (window.__ederImprimir) return 'ja';
+  window.__ederImprimir = true;
+  function disparar(e) { e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation(); console.log('${MARCA}'); }
+  function ehImprimir(e) {
+    var caminho = (e.composedPath && e.composedPath()) || [];
+    for (var i = 0; i < caminho.length; i++) {
+      var el = caminho[i];
+      if (!el || !el.getAttribute) continue;
+      var id = el.id || '';
+      var rotulo = (el.getAttribute('title') || '') + ' ' + (el.getAttribute('aria-label') || '');
+      if (id === 'print' || /^\\s*(imprimir|print)\\s*$/i.test(rotulo.trim())) return true;
+    }
+    return false;
+  }
+  ['click', 'pointerup', 'mouseup'].forEach(function (tipo) {
+    document.addEventListener(tipo, function (e) {
+      if (!ehImprimir(e)) return;
+      if (tipo === 'click') disparar(e); else { e.preventDefault(); e.stopImmediatePropagation(); e.stopPropagation(); }
+    }, true);
+  });
+  document.addEventListener('keydown', function (e) {
+    if ((e.ctrlKey || e.metaKey) && !e.shiftKey && !e.altKey && String(e.key).toLowerCase() === 'p') disparar(e);
+  }, true);
+  return 'ok';
+})()`;
+
+function imprimirDaPrevia(janela, silenciosa, fechar) {
+  if (!janela || janela.isDestroyed()) return;
+  const opts = { silent: silenciosa, printBackground: true };
+  const nome = lerCfg().impressora || '';
+  if (nome) opts.deviceName = nome;
+  janela.webContents.print(opts, (ok) => { if (ok && silenciosa && fechar && !janela.isDestroyed()) janela.close(); });
+}
+
+function ligarIconeImprimir(janela) {
+  const wc = janela.webContents;
+  let ultimo = 0;
+  const imprimir = () => {
+    if (Date.now() - ultimo < 2500) return; // evita impressão dupla
+    ultimo = Date.now();
+    imprimirDaPrevia(janela, true, lerCfg().fecharApos !== false);
+  };
+  wc.on('console-message', (e, nivel, mensagem) => {
+    const msg = (e && e.message) || mensagem || '';
+    if (msg === MARCA) imprimir();
+  });
+  wc.on('before-input-event', (e, input) => { // reserva: Ctrl+P com o foco fora do visualizador
+    if (input.type === 'keyDown' && input.control && !input.shift && !input.alt && String(input.key).toLowerCase() === 'p') {
+      e.preventDefault(); imprimir();
+    }
+  });
+  // o visualizador de PDF é uma moldura interna (chrome-extension://...) que demora a montar: tenta por alguns segundos
+  let tentativas = 0;
+  const iv = setInterval(() => {
+    if (janela.isDestroyed() || ++tentativas > 40) { clearInterval(iv); return; }
+    let frames = [];
+    try { frames = wc.mainFrame.framesInSubtree; } catch (err) {}
+    frames.forEach((f) => {
+      if (!/^chrome-extension:/i.test(f.url || '')) return;
+      f.executeJavaScript(SCRIPT_ICONE).catch(() => {});
+    });
+  }, 500);
+  janela.on('closed', () => clearInterval(iv));
+}
+
 function registrar() {
   ipcMain.handle('ec:atual', e => confiavel(e) ? { nome: lerCfg().impressora || '' } : { nome: '' });
 
@@ -24,12 +94,14 @@ function registrar() {
     return true;
   });
 
-  // modo: 'previa' (padrão) = abre o PDF numa janela com visualização/imprimir/baixar
-  //        'silenciosa'     = imprime direto na impressora escolhida (jeito antigo)
-  // A página pode mandar { modo } no pedido; se não mandar, vale o "modo" do impressao.json; se não houver, 'previa'.
+  // modo: 'previa' (padrão)  = abre o PDF numa janela; o ícone de imprimir manda direto pra impressora escolhida
+  //       'dialogo'          = abre o PDF já com a janela de imprimir do Windows
+  //       'silenciosa'       = imprime direto, sem mostrar nada (jeito antigo)
+  // A página pode mandar { modo } no pedido; senão vale o "modo" do impressao.json; senão 'previa'.
   ipcMain.handle('ec:imprimir', async (e, html, modoPedido) => {
     if (!confiavel(e) || typeof html !== 'string' || html.length > 15e6) return { ok: false, motivo: 'pedido recusado' };
-    const modo = ['previa', 'silenciosa'].includes(modoPedido) ? modoPedido : (lerCfg().modo === 'silenciosa' ? 'silenciosa' : 'previa');
+    const validos = ['previa', 'dialogo', 'silenciosa'];
+    const modo = validos.includes(modoPedido) ? modoPedido : (validos.includes(lerCfg().modo) ? lerCfg().modo : 'previa');
     const m = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
     const titulo = (m ? m[1].trim() : '') || 'Impressão';
     const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'edercar-imp-'));
@@ -62,7 +134,9 @@ function registrar() {
       previa.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
       previa.on('closed', () => fs.rm(pasta, { recursive: true, force: true }, () => {}));
       manterPasta = true;
+      if (modo === 'previa') ligarIconeImprimir(previa);
       await previa.loadFile(arqPdf);
+      if (modo === 'dialogo') setTimeout(() => imprimirDaPrevia(previa, false, false), 1500); // dá tempo do PDF desenhar
       return { ok: true, motivo: '' };
     } catch (err) {
       return { ok: false, motivo: String(err.message || err) };
@@ -72,4 +146,4 @@ function registrar() {
     }
   });
 }
-module.exports = { registrar };
+module.exports = { registrar, lerCfg, gravarCfg };

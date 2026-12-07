@@ -313,7 +313,8 @@ else {
       await session.defaultSession.clearCache();
       await session.defaultSession.clearStorageData({ storages: ['cachestorage', 'serviceworkers'] });
     } catch (e) {}
-    require('./impressao-main').registrar();   // impressão direta / escolha da impressora
+    try { require('./impressao-main').registrar(); }   // impressão direta / escolha da impressora
+    catch (e) { log('ERRO impressão: ' + (e && e.message ? e.message : e)); }   // nunca deixa o app sem abrir
     criar();
     iniciarAtualizador();
   });

@@ -180,7 +180,12 @@ function iniciarAtualizador() {
   try { ({ autoUpdater } = require('electron-updater')); } catch (e) { return; }
   autoUpdater.autoDownload = true;
   autoUpdater.autoInstallOnAppQuit = true;   // se o usuário escolher "Depois", instala ao fechar
-  autoUpdater.on('error', () => {});          // sem internet / sem release: ignora em silêncio
+  // registra o que o atualizador faz em %APPDATA%\Eder Compras\atualizador.log (para descobrir por que não atualizou)
+  const log = t => { try { fs.appendFileSync(path.join(app.getPath('userData'), 'atualizador.log'), new Date().toISOString() + ' ' + t + '\n'); } catch (e) {} };
+  log('versão instalada ' + app.getVersion());
+  autoUpdater.on('error', (e) => log('ERRO: ' + (e && e.message ? String(e.message).split('\n')[0] : e)));
+  autoUpdater.on('update-available', (i) => log('achou versão ' + (i && i.version)));
+  autoUpdater.on('update-not-available', () => log('nenhuma versão mais nova'));
   autoUpdater.on('update-downloaded', (info) => {
     mostrarPopupAtualizacao(info && info.version, () => autoUpdater.quitAndInstall());
   });

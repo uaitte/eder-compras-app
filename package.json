@@ -37,7 +37,8 @@
       {
         "provider": "github",
         "owner": "uaitte",
-        "repo": "eder-compras-app"
+        "repo": "eder-compras-app",
+        "releaseType": "release"
       }
     ]
   },

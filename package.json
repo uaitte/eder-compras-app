@@ -1,6 +1,6 @@
 {
   "name": "eder-compras",
-  "version": "1.0.7",
+  "version": "1.0.6",
   "description": "Eder Car - Controle de Compras",
   "author": "Eder Car",
   "main": "main.js",
@@ -27,6 +27,7 @@
       "icon": "icone.ico"
     },
     "nsis": {
+      "artifactName": "EderCompras-Setup.exe",
       "oneClick": true,
       "perMachine": false,
       "runAfterFinish": true,

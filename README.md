@@ -43,7 +43,7 @@ Depois da primeira instalação, você não precisa baixar nada manualmente.
 
 Responsável pelo sistema: **Miguel**
 
-E-mail: [migueledercar@gmail.com](mailto:migueledercar@gmail.com)
+E-mail: [vortixdevstudio@gmail.com](mailto:vortixdevstudio@gmail.com)
 
 ---
 

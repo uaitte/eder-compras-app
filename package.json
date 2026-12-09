@@ -1,8 +1,8 @@
 {
   "name": "eder-compras",
-  "version": "1.1.9",
+  "version": "1.1.10",
   "description": "Eder Car - Controle de Compras",
-  "author": "Eder Car",
+  "author": "Vortix Studio",
   "main": "main.js",
   "scripts": {
     "start": "electron .",

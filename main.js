@@ -109,7 +109,7 @@ function gerarDiagnostico() {
     textoVersao(),
     'Computador: ' + os.hostname() + ' · memória livre ' + Math.round(os.freemem() / 1048576) + ' MB de ' + Math.round(os.totalmem() / 1048576) + ' MB',
     'Iniciar com o Windows: ' + (iniciarComWindowsAtivo() ? 'sim' : 'não'),
-    'Impressão: modo ' + (c.modo || 'previa') + ' · impressora ' + (c.impressora || '(padrão do Windows)'), '',
+    'Impressão: modo ' + (c.modo || 'silenciosa') + ' · impressora ' + (c.impressora || '(padrão do Windows)'), '',
     '=== Log do atualizador (últimos ~100 KB) ===',
     ultimosBytes(path.join(app.getPath('userData'), 'atualizador.log'), 100000)
   ].join('\n'), 'utf8');
@@ -127,7 +127,7 @@ function mostrarVersao() {
 }
 function montarMenuBandeja(impressoras) {
   const c = impCfg();
-  const modoAtual = ['previa', 'dialogo', 'silenciosa'].includes(c.modo) ? c.modo : 'previa';
+  const modoAtual = ['previa', 'dialogo', 'silenciosa'].includes(c.modo) ? c.modo : 'silenciosa';
   const modo = (m, rotulo) => ({ label: rotulo, type: 'radio', checked: modoAtual === m, click: () => impSalvar({ modo: m }) });
   return Menu.buildFromTemplate([
     { label: 'Abrir Eder Car · Compras', click: mostrarJanela },
@@ -135,9 +135,9 @@ function montarMenuBandeja(impressoras) {
     {
       label: 'Impressão',
       submenu: [
-        modo('previa', 'Só abrir a visualização (padrão)'),
+        modo('previa', 'Só abrir a visualização'),
         modo('dialogo', 'Abrir já a janela de imprimir'),
-        modo('silenciosa', 'Imprimir direto (sem perguntar)'),
+        modo('silenciosa', 'Imprimir direto (padrão)'),
         { type: 'separator' },
         { label: 'Impressora', enabled: false },
         { label: 'Padrão do Windows', type: 'radio', checked: !c.impressora, click: () => impSalvar({ impressora: '' }) },

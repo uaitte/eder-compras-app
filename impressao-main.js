@@ -101,7 +101,7 @@ function registrar() {
   ipcMain.handle('ec:imprimir', async (e, html, modoPedido) => {
     if (!confiavel(e) || typeof html !== 'string' || html.length > 15e6) return { ok: false, motivo: 'pedido recusado' };
     const validos = ['previa', 'dialogo', 'silenciosa'];
-    const modo = validos.includes(modoPedido) ? modoPedido : (validos.includes(lerCfg().modo) ? lerCfg().modo : 'previa');
+    const modo = validos.includes(modoPedido) ? modoPedido : (validos.includes(lerCfg().modo) ? lerCfg().modo : 'silenciosa');
     const m = html.match(/<title[^>]*>([^<]{1,120})<\/title>/i);
     const titulo = (m ? m[1].trim() : '') || 'Impressão';
     const pasta = fs.mkdtempSync(path.join(os.tmpdir(), 'edercar-imp-'));
@@ -115,9 +115,10 @@ function registrar() {
 
       if (modo === 'silenciosa') {
         const nome = lerCfg().impressora || '';          // vazio = impressora padrão do Windows
-        return await new Promise(res => win.webContents.print(
-          { silent: true, deviceName: nome, printBackground: true, landscape: true, pageSize: 'A4' },
-          (ok, motivo) => res({ ok, motivo: motivo || '' })));
+        const opcoes = { silent: true, printBackground: true, landscape: true, pageSize: 'A4' };
+        if (nome) opcoes.deviceName = nome;               // sem nome = impressora padrão (não manda deviceName vazio)
+        return await new Promise(res => win.webContents.print(opcoes,
+          (ok, motivo) => res({ ok, motivo: motivo || (ok ? '' : 'a impressora recusou o trabalho') })));
       }
 
       // ---- pré-visualização: gera PDF e abre no visualizador (zoom, imprimir, baixar) ----
